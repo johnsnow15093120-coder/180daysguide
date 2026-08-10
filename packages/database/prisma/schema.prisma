@@ -1,0 +1,701 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Identity / Workspace
+// ─────────────────────────────────────────────────────────────────────────
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions        Session[]
+  memberships     WorkspaceMember[]
+  ownedWorkspaces Workspace[]       @relation("WorkspaceOwner")
+  auditLogs       AuditLog[]
+  aiRequests      AIRequest[]
+  approvedMessages EmailMessage[]  @relation("ApprovedBy")
+
+  @@index([email])
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  userAgent String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Workspace {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  ownerId   String
+  owner     User     @relation("WorkspaceOwner", fields: [ownerId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // AI global settings (section 24)
+  aiTone             String  @default("Professional")
+  aiWritingStyle     String  @default("Direct")
+  businessDescription String @default("")
+  targetCustomer     String  @default("")
+  valueProposition   String  @default("")
+  forbiddenClaims    String  @default("")
+  preferredCTA       String  @default("")
+
+  members     WorkspaceMember[]
+  mailboxes   Mailbox[]
+  leads       Lead[]
+  campaigns   Campaign[]
+  sequences   Sequence[]
+  templates   Template[]
+  suppressions Suppression[]
+  auditLogs   AuditLog[]
+  aiRequests  AIRequest[]
+  emailThreads EmailThread[]
+  emailMessages EmailMessage[]
+  emailEvents EmailEvent[]
+  notifications Notification[]
+  queueJobs   QueueJob[]
+
+  @@index([slug])
+}
+
+model WorkspaceMember {
+  id          String        @id @default(uuid())
+  workspaceId String
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        WorkspaceRole @default(OWNER)
+  createdAt   DateTime      @default(now())
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Mailboxes
+// ─────────────────────────────────────────────────────────────────────────
+
+enum EncryptionType {
+  NONE
+  SSL_TLS
+  STARTTLS
+}
+
+enum MailboxStatus {
+  UNTESTED
+  CONNECTED
+  AUTH_FAILED
+  CONNECTION_FAILED
+  CONFIG_INCOMPLETE
+}
+
+model Mailbox {
+  id          String   @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  name  String
+  email String
+
+  smtpHost              String
+  smtpPort              Int
+  smtpUsername           String
+  smtpPasswordEncrypted String
+  smtpSecure             EncryptionType @default(SSL_TLS)
+
+  imapHost              String
+  imapPort              Int
+  imapUsername           String
+  imapPasswordEncrypted String
+  imapSecure             EncryptionType @default(SSL_TLS)
+
+  dailyLimit         Int      @default(50)
+  hourlyLimit        Int      @default(10)
+  sendingTimezone    String   @default("UTC")
+  sendingWindowStart String   @default("09:00")
+  sendingWindowEnd   String   @default("17:00")
+  sendingDays        Int[]    @default([1, 2, 3, 4, 5])
+  minDelaySeconds    Int      @default(30)
+  maxDelaySeconds    Int      @default(180)
+
+  status        MailboxStatus @default(UNTESTED)
+  lastTestedAt  DateTime?
+  lastError     String?
+  lastImapSyncAt DateTime?
+  lastImapUid   Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  campaigns Campaign[]
+  emailThreads EmailThread[]
+  emailMessages EmailMessage[]
+  counters MailboxCounter[]
+
+  @@index([workspaceId])
+  @@index([status])
+}
+
+model MailboxCounter {
+  id         String   @id @default(uuid())
+  mailboxId  String
+  mailbox    Mailbox  @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  periodType String // "DAY" | "HOUR"
+  periodKey  String // e.g. "2026-08-10" or "2026-08-10T14"
+  count      Int      @default(0)
+  updatedAt  DateTime @updatedAt
+
+  @@unique([mailboxId, periodType, periodKey])
+  @@index([mailboxId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Leads
+// ─────────────────────────────────────────────────────────────────────────
+
+enum LeadStatus {
+  NEW
+  QUEUED
+  CONTACTED
+  REPLIED
+  INTERESTED
+  NOT_INTERESTED
+  MEETING_BOOKED
+  CUSTOMER
+  UNSUBSCRIBED
+  BOUNCED
+  SUPPRESSED
+}
+
+model Lead {
+  id          String   @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  firstName          String?
+  lastName           String?
+  email              String
+  company            String?
+  jobTitle           String?
+  website             String?
+  linkedinUrl        String?
+  companyDescription String?
+  industry           String?
+  location           String?
+  customFields       Json     @default("{}")
+  source             String?
+  status             LeadStatus @default(NEW)
+  tags               String[]  @default([])
+  notes              String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  campaignLeads CampaignLead[]
+  emailThreads  EmailThread[]
+  emailMessages EmailMessage[]
+  aiRequests    AIRequest[]
+
+  @@unique([workspaceId, email])
+  @@index([workspaceId])
+  @@index([email])
+  @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Sequences
+// ─────────────────────────────────────────────────────────────────────────
+
+model Sequence {
+  id          String   @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  steps     SequenceStep[]
+  campaigns Campaign[]
+
+  @@index([workspaceId])
+}
+
+model SequenceStep {
+  id         String   @id @default(uuid())
+  sequenceId String
+  sequence   Sequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+
+  stepIndex   Int
+  name        String
+  subject     String
+  body        String
+  delayDays   Int      @default(0)
+  delayHours  Int      @default(0)
+  aiPersonalize Boolean @default(true)
+  conditions  Json     @default("{}")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  emailMessages EmailMessage[]
+
+  @@unique([sequenceId, stepIndex])
+  @@index([sequenceId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Campaigns
+// ─────────────────────────────────────────────────────────────────────────
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  RUNNING
+  PAUSED
+  COMPLETED
+  STOPPED
+}
+
+enum ApprovalMode {
+  MANUAL
+  APPROVAL
+  AUTOMATIC
+}
+
+model Campaign {
+  id          String   @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  name        String
+  description String?
+
+  mailboxId String
+  mailbox   Mailbox @relation(fields: [mailboxId], references: [id])
+
+  sequenceId String
+  sequence   Sequence @relation(fields: [sequenceId], references: [id])
+
+  dailyLimit        Int?
+  sendingHoursStart String   @default("09:00")
+  sendingHoursEnd   String   @default("17:00")
+  timezone          String   @default("UTC")
+  startDate         DateTime?
+  endDate           DateTime?
+
+  status       CampaignStatus @default(DRAFT)
+  approvalMode ApprovalMode   @default(APPROVAL)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  campaignLeads CampaignLead[]
+  emailThreads  EmailThread[]
+  emailMessages EmailMessage[]
+  aiRequests    AIRequest[]
+
+  @@index([workspaceId])
+  @@index([status])
+}
+
+enum CampaignLeadStatus {
+  ACTIVE
+  COMPLETED
+  REPLIED
+  STOPPED
+  BOUNCED
+  SUPPRESSED
+}
+
+model CampaignLead {
+  id         String   @id @default(uuid())
+  campaignId String
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  leadId     String
+  lead       Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  status          CampaignLeadStatus @default(ACTIVE)
+  currentStep     Int                @default(0)
+  nextSendAt      DateTime?
+  repliedAt       DateTime?
+  stoppedReason   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([campaignId, leadId])
+  @@index([campaignId])
+  @@index([leadId])
+  @@index([status])
+  @@index([nextSendAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Threads / Messages
+// ─────────────────────────────────────────────────────────────────────────
+
+enum ThreadStatus {
+  OPEN
+  NEEDS_RESPONSE
+  RESPONDED
+  ARCHIVED
+}
+
+model EmailThread {
+  id          String   @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  mailboxId String
+  mailbox   Mailbox @relation(fields: [mailboxId], references: [id])
+
+  leadId String?
+  lead   Lead?  @relation(fields: [leadId], references: [id])
+
+  campaignId String?
+  campaign   Campaign? @relation(fields: [campaignId], references: [id])
+
+  subject       String
+  status        ThreadStatus @default(OPEN)
+  isStarred     Boolean      @default(false)
+  isRead        Boolean      @default(true)
+  lastMessageAt DateTime     @default(now())
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages EmailMessage[]
+
+  @@index([workspaceId])
+  @@index([mailboxId])
+  @@index([leadId])
+  @@index([status])
+}
+
+enum MessageDirection {
+  OUTBOUND
+  INBOUND
+}
+
+enum MessageStatus {
+  DRAFT
+  APPROVAL_PENDING
+  QUEUED
+  SCHEDULED
+  SENDING
+  SENT
+  FAILED
+  BOUNCED
+  SKIPPED
+}
+
+enum ReplyClassificationLabel {
+  INTERESTED
+  POSITIVE
+  NEGATIVE
+  QUESTION
+  NOT_NOW
+  UNSUBSCRIBE
+  OUT_OF_OFFICE
+  WRONG_PERSON
+  OTHER
+}
+
+model EmailMessage {
+  id          String   @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  threadId String
+  thread   EmailThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  mailboxId String
+  mailbox   Mailbox @relation(fields: [mailboxId], references: [id])
+
+  leadId String?
+  lead   Lead?  @relation(fields: [leadId], references: [id])
+
+  campaignId     String?
+  campaign       Campaign?     @relation(fields: [campaignId], references: [id])
+  campaignLeadId String?
+  sequenceStepId String?
+  sequenceStep   SequenceStep? @relation(fields: [sequenceStepId], references: [id])
+
+  direction MessageDirection
+
+  messageId  String  @unique
+  inReplyTo  String?
+  references String?
+
+  fromAddress String
+  toAddress   String
+  subject     String
+  bodyText    String?
+  bodyHtml    String?
+  headers     Json?
+  attachmentsMeta Json @default("[]")
+
+  status        MessageStatus @default(QUEUED)
+  idempotencyKey String?      @unique
+
+  scheduledAt DateTime?
+  sentAt      DateTime?
+  failedAt    DateTime?
+  errorMessage String?
+
+  aiGenerated Boolean @default(false)
+  approvedAt  DateTime?
+  approvedById String?
+  approvedBy  User? @relation("ApprovedBy", fields: [approvedById], references: [id])
+
+  classification           ReplyClassificationLabel?
+  classificationConfidence Float?
+  classificationReason     String?
+
+  isBounce     Boolean @default(false)
+  bounceType   String? // HARD | SOFT | UNKNOWN
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  events EmailEvent[]
+
+  @@index([workspaceId])
+  @@index([threadId])
+  @@index([campaignId])
+  @@index([mailboxId])
+  @@index([leadId])
+  @@index([status])
+  @@index([scheduledAt])
+  @@index([direction])
+}
+
+enum EmailEventType {
+  QUEUED
+  SENT
+  DELIVERED
+  OPENED
+  REPLIED
+  BOUNCED_HARD
+  BOUNCED_SOFT
+  UNSUBSCRIBED
+  FAILED
+  OUT_OF_OFFICE
+}
+
+model EmailEvent {
+  id          String   @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  messageId String
+  message   EmailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  type     EmailEventType
+  metadata Json           @default("{}")
+
+  createdAt DateTime @default(now())
+
+  @@index([workspaceId])
+  @@index([messageId])
+  @@index([type])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Templates
+// ─────────────────────────────────────────────────────────────────────────
+
+model Template {
+  id          String   @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  name     String
+  subject  String
+  body     String
+  category String?
+  tags     String[] @default([])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workspaceId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Suppression
+// ─────────────────────────────────────────────────────────────────────────
+
+enum SuppressionReason {
+  UNSUBSCRIBE
+  HARD_BOUNCE
+  MANUAL
+  COMPLIANCE
+}
+
+model Suppression {
+  id          String   @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  email  String
+  reason SuppressionReason
+  source String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([workspaceId, email])
+  @@index([workspaceId])
+  @@index([email])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// AI
+// ─────────────────────────────────────────────────────────────────────────
+
+enum AIRequestType {
+  GENERATE_EMAIL
+  PERSONALIZE_EMAIL
+  GENERATE_SUBJECT
+  CLASSIFY_REPLY
+  DRAFT_FOLLOWUP
+  SUMMARIZE_LEAD
+  ANALYZE_CAMPAIGN
+  REWRITE_EMAIL
+}
+
+model AIRequest {
+  id          String   @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id])
+
+  leadId     String?
+  lead       Lead?     @relation(fields: [leadId], references: [id])
+  campaignId String?
+  campaign   Campaign? @relation(fields: [campaignId], references: [id])
+
+  type            AIRequestType
+  model           String
+  promptTokens    Int?
+  completionTokens Int?
+  input           Json
+  output          Json?
+  error           String?
+  durationMs      Int?
+
+  createdAt DateTime @default(now())
+
+  @@index([workspaceId])
+  @@index([type])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Queue observability
+// ─────────────────────────────────────────────────────────────────────────
+
+model QueueJob {
+  id          String   @id @default(uuid())
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  queueName String
+  jobId     String
+  type      String
+  status    String // WAITING | ACTIVE | COMPLETED | FAILED | DELAYED
+  payload   Json
+  result    Json?
+  error     String?
+  attempts  Int      @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([queueName, jobId])
+  @@index([workspaceId])
+  @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Audit log
+// ─────────────────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id])
+
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json    @default("{}")
+
+  createdAt DateTime @default(now())
+
+  @@index([workspaceId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Notifications
+// ─────────────────────────────────────────────────────────────────────────
+
+enum NotificationType {
+  CAMPAIGN_COMPLETED
+  HIGH_BOUNCE_RATE
+  MAILBOX_DISCONNECTED
+  POSITIVE_REPLY
+  AI_DRAFT_READY
+  SENDING_PAUSED
+}
+
+model Notification {
+  id          String   @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  type    NotificationType
+  title   String
+  message String
+  read    Boolean          @default(false)
+  metadata Json            @default("{}")
+
+  createdAt DateTime @default(now())
+
+  @@index([workspaceId])
+  @@index([read])
+}

@@ -1,0 +1,22 @@
+{
+  "name": "mailpilot-ai",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @mailpilot/web dev",
+    "dev:worker": "pnpm --filter @mailpilot/worker dev",
+    "build": "pnpm --filter @mailpilot/database build && pnpm --filter @mailpilot/shared build && pnpm --filter @mailpilot/web build && pnpm --filter @mailpilot/worker build",
+    "build:web": "pnpm --filter @mailpilot/database build && pnpm --filter @mailpilot/shared build && pnpm --filter @mailpilot/web build",
+    "test": "pnpm --filter @mailpilot/shared test && pnpm --filter @mailpilot/web test",
+    "lint": "pnpm --filter @mailpilot/web lint",
+    "db:generate": "pnpm --filter @mailpilot/database generate",
+    "db:migrate": "pnpm --filter @mailpilot/database migrate",
+    "db:migrate:deploy": "pnpm --filter @mailpilot/database migrate:deploy",
+    "db:seed": "pnpm --filter @mailpilot/database seed",
+    "db:studio": "pnpm --filter @mailpilot/database studio"
+  }
+}
