@@ -49,3 +49,15 @@ export function hashToken(token: string): string {
 export function generateSecureToken(bytes = 32): string {
   return randomBytes(bytes).toString("hex");
 }
+
+/**
+ * Defense-in-depth for mailbox credential handling: strips a known secret (e.g. the SMTP/IMAP
+ * password just used for a connection attempt) out of arbitrary text before it is logged,
+ * persisted as an error message, or returned in an API response. Upstream libraries (nodemailer,
+ * imapflow) do not normally echo credentials back in error text, but this guarantees it even if
+ * a misbehaving mail server does.
+ */
+export function redactSecretFromText(text: string, secret: string | undefined | null): string {
+  if (!text || !secret) return text;
+  return text.split(secret).join("[REDACTED]");
+}

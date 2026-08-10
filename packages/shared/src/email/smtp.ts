@@ -1,6 +1,7 @@
 import nodemailer, { Transporter } from "nodemailer";
 import { EncryptionType } from "@mailpilot/database";
 import { logger } from "../logger";
+import { redactSecretFromText } from "../crypto";
 
 const log = logger.child({ module: "email.smtp" });
 
@@ -60,7 +61,8 @@ export async function testSmtpConnection(config: SmtpConfig): Promise<SmtpTestRe
     await transporter.verify();
     return { success: true, status: "CONNECTED", message: "SMTP connection successful." };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const rawMessage = error instanceof Error ? error.message : String(error);
+    const message = redactSecretFromText(rawMessage, config.password);
     log.warn({ err: message, host: config.host }, "SMTP test connection failed");
     const authFailed = /auth|credentials|invalid login|username|password/i.test(message);
     return {
@@ -91,7 +93,8 @@ export async function sendMail(config: SmtpConfig, email: OutboundEmail): Promis
     });
     return { success: true, response: info.response };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const rawMessage = error instanceof Error ? error.message : String(error);
+    const message = redactSecretFromText(rawMessage, config.password);
     log.error({ err: message, to: email.to }, "SMTP send failed");
     let errorCode: SmtpSendResult["errorCode"] = "UNKNOWN_ERROR";
     if (/auth|credentials|invalid login/i.test(message)) errorCode = "AUTH_FAILED";

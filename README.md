@@ -83,10 +83,24 @@ a key — this is clearly logged and surfaced in Settings → System health.
 ### Connecting a mailbox (including Spacemail)
 
 Mailboxes → Add mailbox. Enter standard SMTP/IMAP host, port, username, password, and encryption
-mode. There is no Spacemail-specific code path — any standard SMTP/IMAP provider works, including
-Spacemail, Google Workspace, Microsoft 365, or a self-hosted mail server. Credentials are AES-256
-encrypted before being written to the database. Use "Test connection" to verify both SMTP and IMAP
-before enabling a campaign against that mailbox.
+mode, or click "Use Spacemail defaults" to fill in the confirmed settings below automatically.
+There is no Spacemail-specific code path beyond that convenience default — any standard SMTP/IMAP
+provider works, including Spacemail, Google Workspace, Microsoft 365, or a self-hosted mail
+server. Credentials are AES-256-GCM encrypted before being written to the database, never returned
+by any API response, never written to logs, and stripped from error messages even if an upstream
+library were to echo them back. Use "Test connection" to verify both SMTP **and** IMAP — the
+mailbox is only marked `CONNECTED` when both succeed — before enabling a campaign against it.
+
+**Spacemail settings** (confirmed from official documentation):
+
+| | Host | Port | Security | Username |
+|---|---|---|---|---|
+| IMAP (incoming) | `mail.spacemail.com` | `993` | SSL/TLS | full mailbox address |
+| SMTP (outgoing) | `mail.spacemail.com` | `465` | SSL/TLS | full mailbox address |
+
+The mailbox password is always the user's Spacemail mailbox password, entered once through the
+Mailbox Settings UI — it is never hardcoded, checked into source control, or read from an
+environment variable.
 
 ## Running tests
 

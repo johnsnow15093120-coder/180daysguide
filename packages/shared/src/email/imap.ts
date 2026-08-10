@@ -2,6 +2,7 @@ import { ImapFlow } from "imapflow";
 import { simpleParser, ParsedMail } from "mailparser";
 import { EncryptionType } from "@mailpilot/database";
 import { logger } from "../logger";
+import { redactSecretFromText } from "../crypto";
 
 const log = logger.child({ module: "email.imap" });
 
@@ -53,7 +54,8 @@ export async function testImapConnection(config: ImapConfig): Promise<ImapTestRe
     await client.mailboxOpen("INBOX", { readOnly: true });
     return { success: true, status: "CONNECTED", message: "IMAP connection successful." };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const rawMessage = error instanceof Error ? error.message : String(error);
+    const message = redactSecretFromText(rawMessage, config.password);
     log.warn({ err: message, host: config.host }, "IMAP test connection failed");
     const authFailed = /auth|credentials|invalid|login/i.test(message);
     return {
@@ -80,47 +82,52 @@ export async function fetchNewMessages(
   const client = buildClient(config);
   const results: FetchedMessage[] = [];
   try {
-    await client.connect();
-    const lock = await client.getMailboxLock("INBOX");
     try {
-      const range = `${sinceUid + 1}:*`;
-      for await (const message of client.fetch(
-        range,
-        { uid: true, envelope: true, source: true },
-        { uid: true },
-      )) {
-        if (results.length >= limit) break;
-        if (!message.source) continue;
-        const parsed: ParsedMail = await simpleParser(message.source);
-        const headers: Record<string, string> = {};
-        parsed.headers.forEach((value, key) => {
-          headers[key] = typeof value === "string" ? value : JSON.stringify(value);
-        });
-        results.push({
-          uid: message.uid,
-          messageId: parsed.messageId || `<generated-${message.uid}@unknown>`,
-          inReplyTo: Array.isArray(parsed.inReplyTo) ? parsed.inReplyTo[0] : parsed.inReplyTo,
-          references: Array.isArray(parsed.references)
-            ? parsed.references.join(" ")
-            : parsed.references,
-          from: parsed.from?.text ?? "",
-          to: Array.isArray(parsed.to)
-            ? parsed.to.map((t) => t.text).join(", ")
-            : parsed.to?.text ?? "",
-          subject: parsed.subject ?? "(no subject)",
-          text: parsed.text,
-          html: typeof parsed.html === "string" ? parsed.html : undefined,
-          date: parsed.date ?? new Date(),
-          headers,
-          attachments: (parsed.attachments ?? []).map((a) => ({
-            filename: a.filename,
-            contentType: a.contentType,
-            size: a.size,
-          })),
-        });
+      await client.connect();
+      const lock = await client.getMailboxLock("INBOX");
+      try {
+        const range = `${sinceUid + 1}:*`;
+        for await (const message of client.fetch(
+          range,
+          { uid: true, envelope: true, source: true },
+          { uid: true },
+        )) {
+          if (results.length >= limit) break;
+          if (!message.source) continue;
+          const parsed: ParsedMail = await simpleParser(message.source);
+          const headers: Record<string, string> = {};
+          parsed.headers.forEach((value, key) => {
+            headers[key] = typeof value === "string" ? value : JSON.stringify(value);
+          });
+          results.push({
+            uid: message.uid,
+            messageId: parsed.messageId || `<generated-${message.uid}@unknown>`,
+            inReplyTo: Array.isArray(parsed.inReplyTo) ? parsed.inReplyTo[0] : parsed.inReplyTo,
+            references: Array.isArray(parsed.references)
+              ? parsed.references.join(" ")
+              : parsed.references,
+            from: parsed.from?.text ?? "",
+            to: Array.isArray(parsed.to)
+              ? parsed.to.map((t) => t.text).join(", ")
+              : parsed.to?.text ?? "",
+            subject: parsed.subject ?? "(no subject)",
+            text: parsed.text,
+            html: typeof parsed.html === "string" ? parsed.html : undefined,
+            date: parsed.date ?? new Date(),
+            headers,
+            attachments: (parsed.attachments ?? []).map((a) => ({
+              filename: a.filename,
+              contentType: a.contentType,
+              size: a.size,
+            })),
+          });
+        }
+      } finally {
+        lock.release();
       }
-    } finally {
-      lock.release();
+    } catch (error) {
+      const rawMessage = error instanceof Error ? error.message : String(error);
+      throw new Error(redactSecretFromText(rawMessage, config.password));
     }
   } finally {
     await client.logout().catch(() => undefined);

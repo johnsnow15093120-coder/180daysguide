@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus } from "lucide-react";
+import { Plus, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,6 +17,15 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/use-toast";
+
+const SPACEMAIL_DEFAULTS = {
+  smtpHost: "mail.spacemail.com",
+  smtpPort: "465",
+  smtpSecure: "SSL_TLS",
+  imapHost: "mail.spacemail.com",
+  imapPort: "993",
+  imapSecure: "SSL_TLS",
+} as const;
 
 const DAYS = [
   { value: 0, label: "Sun" },
@@ -82,9 +91,30 @@ export function MailboxFormDialog({ mailbox }: { mailbox?: any }) {
       : emptyForm,
   );
   const [sendingDays, setSendingDays] = useState<number[]>(mailbox?.sendingDays ?? [1, 2, 3, 4, 5]);
+  const [usernamesTouched, setUsernamesTouched] = useState(Boolean(mailbox));
 
   function toggleDay(d: number) {
     setSendingDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d].sort()));
+  }
+
+  function updateEmail(email: string) {
+    setForm((prev) => ({
+      ...prev,
+      email,
+      // Spacemail (and most providers) require the full mailbox address as the SMTP/IMAP
+      // username — keep both in sync automatically until the user edits a username directly.
+      smtpUsername: usernamesTouched ? prev.smtpUsername : email,
+      imapUsername: usernamesTouched ? prev.imapUsername : email,
+    }));
+  }
+
+  function applySpacemailDefaults() {
+    setForm((prev) => ({
+      ...prev,
+      ...SPACEMAIL_DEFAULTS,
+      smtpUsername: prev.email || prev.smtpUsername,
+      imapUsername: prev.email || prev.imapUsername,
+    }));
   }
 
   async function onSubmit(e: React.FormEvent) {
@@ -145,8 +175,18 @@ export function MailboxFormDialog({ mailbox }: { mailbox?: any }) {
             </div>
             <div className="space-y-1.5">
               <Label>Email address</Label>
-              <Input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@yourdomain.com" />
+              <Input required type="email" value={form.email} onChange={(e) => updateEmail(e.target.value)} placeholder="you@yourdomain.com" />
             </div>
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2">
+            <p className="text-xs text-muted-foreground">
+              Using Spacemail? Fill in the standard <span className="text-foreground">mail.spacemail.com</span> host/port settings automatically.
+            </p>
+            <Button type="button" size="sm" variant="secondary" onClick={applySpacemailDefaults}>
+              <Zap className="h-3.5 w-3.5" />
+              Use Spacemail defaults
+            </Button>
           </div>
 
           <Tabs defaultValue="smtp">
@@ -160,7 +200,7 @@ export function MailboxFormDialog({ mailbox }: { mailbox?: any }) {
               <div className="grid grid-cols-3 gap-3">
                 <div className="col-span-2 space-y-1.5">
                   <Label>SMTP host</Label>
-                  <Input required value={form.smtpHost} onChange={(e) => setForm({ ...form, smtpHost: e.target.value })} placeholder="smtp.spacemail.com" />
+                  <Input required value={form.smtpHost} onChange={(e) => setForm({ ...form, smtpHost: e.target.value })} placeholder="mail.spacemail.com" />
                 </div>
                 <div className="space-y-1.5">
                   <Label>Port</Label>
@@ -170,7 +210,12 @@ export function MailboxFormDialog({ mailbox }: { mailbox?: any }) {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label>SMTP username</Label>
-                  <Input required value={form.smtpUsername} onChange={(e) => setForm({ ...form, smtpUsername: e.target.value })} />
+                  <Input
+                    required
+                    value={form.smtpUsername}
+                    onChange={(e) => { setUsernamesTouched(true); setForm({ ...form, smtpUsername: e.target.value }); }}
+                  />
+                  <p className="text-xs text-muted-foreground">Spacemail requires your full mailbox address as the username.</p>
                 </div>
                 <div className="space-y-1.5">
                   <Label>SMTP password</Label>
@@ -200,7 +245,7 @@ export function MailboxFormDialog({ mailbox }: { mailbox?: any }) {
               <div className="grid grid-cols-3 gap-3">
                 <div className="col-span-2 space-y-1.5">
                   <Label>IMAP host</Label>
-                  <Input required value={form.imapHost} onChange={(e) => setForm({ ...form, imapHost: e.target.value })} placeholder="imap.spacemail.com" />
+                  <Input required value={form.imapHost} onChange={(e) => setForm({ ...form, imapHost: e.target.value })} placeholder="mail.spacemail.com" />
                 </div>
                 <div className="space-y-1.5">
                   <Label>Port</Label>
@@ -210,7 +255,12 @@ export function MailboxFormDialog({ mailbox }: { mailbox?: any }) {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label>IMAP username</Label>
-                  <Input required value={form.imapUsername} onChange={(e) => setForm({ ...form, imapUsername: e.target.value })} />
+                  <Input
+                    required
+                    value={form.imapUsername}
+                    onChange={(e) => { setUsernamesTouched(true); setForm({ ...form, imapUsername: e.target.value }); }}
+                  />
+                  <p className="text-xs text-muted-foreground">Spacemail requires your full mailbox address as the username.</p>
                 </div>
                 <div className="space-y-1.5">
                   <Label>IMAP password</Label>
