@@ -1,0 +1,8 @@
+source/node_modules
+source/dist
+source/dist-ssr
+source/*.local
+source/src-tauri/target
+build/
+*.log
+.DS_Store
