@@ -33,16 +33,23 @@ export function MailboxList({ mailboxes }: { mailboxes: any[] }) {
     }
   }
 
-  async function deleteMailbox(id: string) {
-    if (!confirm("Delete this mailbox? Campaigns using it will need to be reassigned.")) return;
-    const res = await fetch(`/api/mailboxes/${id}`, { method: "DELETE" });
+  async function deleteMailbox(id: string, force = false) {
+    if (!confirm(force ? "This will permanently delete the mailbox AND everything listed above (campaigns, threads, messages). Continue?" : "Delete this mailbox?")) return;
+    const res = await fetch(`/api/mailboxes/${id}${force ? "?force=true" : ""}`, { method: "DELETE" });
     if (res.ok) {
       toast({ title: "Mailbox deleted" });
       router.refresh();
-    } else {
-      const data = await res.json();
-      toast({ variant: "destructive", title: "Could not delete mailbox", description: data.error });
+      return;
     }
+    const data = await res.json();
+    if (res.status === 409) {
+      // Blocked by dependent campaigns/threads/messages — offer to force-delete everything together.
+      if (confirm(`${data.error}\n\nClick OK to permanently delete the mailbox along with all of that history, or Cancel to keep it.`)) {
+        await deleteMailbox(id, true);
+      }
+      return;
+    }
+    toast({ variant: "destructive", title: "Could not delete mailbox", description: data.error });
   }
 
   return (

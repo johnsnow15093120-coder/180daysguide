@@ -80,9 +80,50 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const { workspaceId } = await requireAuthContext(req);
+    const { workspaceId, user } = await requireAuthContext(req);
     await getOwnedMailbox(workspaceId, params.id);
-    await prisma.mailbox.delete({ where: { id: params.id } });
+    const force = new URL(req.url).searchParams.get("force") === "true";
+
+    const [campaigns, threadCount, messageCount] = await Promise.all([
+      prisma.campaign.findMany({ where: { mailboxId: params.id }, select: { id: true, name: true } }),
+      prisma.emailThread.count({ where: { mailboxId: params.id } }),
+      prisma.emailMessage.count({ where: { mailboxId: params.id } }),
+    ]);
+    const hasDependents = campaigns.length > 0 || threadCount > 0 || messageCount > 0;
+
+    if (hasDependents && !force) {
+      const parts = [];
+      if (campaigns.length) parts.push(`${campaigns.length} campaign${campaigns.length > 1 ? "s" : ""} (${campaigns.map((c) => c.name).join(", ")})`);
+      if (threadCount) parts.push(`${threadCount} conversation thread${threadCount > 1 ? "s" : ""}`);
+      if (messageCount) parts.push(`${messageCount} message${messageCount > 1 ? "s" : ""}`);
+      throw new ApiError(
+        409,
+        `Can't delete — this mailbox is still used by ${parts.join(" and ")}. Confirm again to permanently delete the mailbox along with all of that history.`,
+      );
+    }
+
+    if (force) {
+      const campaignIds = campaigns.map((c) => c.id);
+      await prisma.$transaction([
+        prisma.aIRequest.updateMany({ where: { campaignId: { in: campaignIds } }, data: { campaignId: null } }),
+        prisma.emailThread.deleteMany({ where: { mailboxId: params.id } }), // cascades EmailMessage -> EmailEvent
+        prisma.emailMessage.deleteMany({ where: { mailboxId: params.id } }), // any stragglers without a thread
+        prisma.campaign.deleteMany({ where: { id: { in: campaignIds } } }), // cascades CampaignLead
+        prisma.mailbox.delete({ where: { id: params.id } }),
+      ]);
+    } else {
+      await prisma.mailbox.delete({ where: { id: params.id } });
+    }
+
+    await recordAuditLog(prisma, {
+      workspaceId,
+      userId: user.id,
+      action: "MAILBOX_DELETED",
+      entityType: "Mailbox",
+      entityId: params.id,
+      metadata: { force, campaignsRemoved: campaigns.length },
+    });
+
     return NextResponse.json({ success: true });
   } catch (error) {
     return handleApiError(error);
