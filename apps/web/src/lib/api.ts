@@ -55,7 +55,10 @@ export function handleApiError(error: unknown): NextResponse {
     return NextResponse.json({ error: error.message }, { status: 403 });
   }
   if (error instanceof ZodError) {
-    return NextResponse.json({ error: "Invalid request", issues: error.issues }, { status: 400 });
+    const summary = error.issues
+      .map((issue) => `${issue.path.join(".") || "value"}: ${issue.message}`)
+      .join("; ");
+    return NextResponse.json({ error: summary || "Invalid request", issues: error.issues }, { status: 400 });
   }
   log.error({ err: error }, "Unhandled API error");
   const message = error instanceof Error ? error.message : "Internal server error";
