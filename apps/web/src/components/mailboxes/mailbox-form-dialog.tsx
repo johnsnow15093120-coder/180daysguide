@@ -16,6 +16,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/use-toast";
 
 const SPACEMAIL_DEFAULTS = {
@@ -91,7 +92,11 @@ export function MailboxFormDialog({ mailbox }: { mailbox?: any }) {
       : emptyForm,
   );
   const [sendingDays, setSendingDays] = useState<number[]>(mailbox?.sendingDays ?? [1, 2, 3, 4, 5]);
-  const [usernamesTouched, setUsernamesTouched] = useState(Boolean(mailbox));
+  // New mailboxes default to sharing SMTP creds for IMAP too (true for almost every provider,
+  // including Spacemail) — this is what actually caused the "imapUsername/imapPassword empty"
+  // bug: the form let people fill only the SMTP tab and submit without ever seeing IMAP fields.
+  // Editing an existing mailbox keeps its independently-configured IMAP fields untouched by default.
+  const [imapSameCreds, setImapSameCreds] = useState(!mailbox);
 
   function toggleDay(d: number) {
     setSendingDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d].sort()));
@@ -101,10 +106,9 @@ export function MailboxFormDialog({ mailbox }: { mailbox?: any }) {
     setForm((prev) => ({
       ...prev,
       email,
-      // Spacemail (and most providers) require the full mailbox address as the SMTP/IMAP
-      // username — keep both in sync automatically until the user edits a username directly.
-      smtpUsername: usernamesTouched ? prev.smtpUsername : email,
-      imapUsername: usernamesTouched ? prev.imapUsername : email,
+      // Most providers (including Spacemail) require the full mailbox address as the
+      // username — keep it in sync until the user edits the SMTP username directly.
+      smtpUsername: prev.smtpUsername === "" || prev.smtpUsername === prev.email ? email : prev.smtpUsername,
     }));
   }
 
@@ -113,8 +117,8 @@ export function MailboxFormDialog({ mailbox }: { mailbox?: any }) {
       ...prev,
       ...SPACEMAIL_DEFAULTS,
       smtpUsername: prev.email || prev.smtpUsername,
-      imapUsername: prev.email || prev.imapUsername,
     }));
+    setImapSameCreds(true);
   }
 
   async function onSubmit(e: React.FormEvent) {
@@ -125,6 +129,10 @@ export function MailboxFormDialog({ mailbox }: { mailbox?: any }) {
         ...form,
         sendingDays,
       };
+      if (imapSameCreds) {
+        payload.imapUsername = form.smtpUsername;
+        payload.imapPassword = form.smtpPassword;
+      }
       if (mailbox && !payload.smtpPassword) delete payload.smtpPassword;
       if (mailbox && !payload.imapPassword) delete payload.imapPassword;
 
@@ -213,7 +221,7 @@ export function MailboxFormDialog({ mailbox }: { mailbox?: any }) {
                   <Input
                     required
                     value={form.smtpUsername}
-                    onChange={(e) => { setUsernamesTouched(true); setForm({ ...form, smtpUsername: e.target.value }); }}
+                    onChange={(e) => setForm({ ...form, smtpUsername: e.target.value })}
                   />
                   <p className="text-xs text-muted-foreground">Spacemail requires your full mailbox address as the username.</p>
                 </div>
@@ -252,27 +260,36 @@ export function MailboxFormDialog({ mailbox }: { mailbox?: any }) {
                   <Input required value={form.imapPort} onChange={(e) => setForm({ ...form, imapPort: e.target.value })} placeholder="993" />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label>IMAP username</Label>
-                  <Input
-                    required
-                    value={form.imapUsername}
-                    onChange={(e) => { setUsernamesTouched(true); setForm({ ...form, imapUsername: e.target.value }); }}
-                  />
-                  <p className="text-xs text-muted-foreground">Spacemail requires your full mailbox address as the username.</p>
-                </div>
-                <div className="space-y-1.5">
-                  <Label>IMAP password</Label>
-                  <Input
-                    type="password"
-                    required={!mailbox}
-                    value={form.imapPassword}
-                    onChange={(e) => setForm({ ...form, imapPassword: e.target.value })}
-                    placeholder={mailbox ? "Leave blank to keep current" : ""}
-                  />
-                </div>
+
+              <div className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2">
+                <Switch checked={imapSameCreds} onCheckedChange={setImapSameCreds} />
+                <span className="text-xs text-muted-foreground">Use the same username &amp; password as SMTP (true for Spacemail and most providers)</span>
               </div>
+
+              {imapSameCreds ? (
+                <p className="rounded-lg border border-white/[0.08] bg-white/[0.02] p-3 text-xs text-muted-foreground">
+                  IMAP will log in as <span className="text-foreground">{form.smtpUsername || "(fill in SMTP username first)"}</span> using the same
+                  password as SMTP.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label>IMAP username</Label>
+                    <Input required value={form.imapUsername} onChange={(e) => setForm({ ...form, imapUsername: e.target.value })} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>IMAP password</Label>
+                    <Input
+                      type="password"
+                      required={!mailbox}
+                      value={form.imapPassword}
+                      onChange={(e) => setForm({ ...form, imapPassword: e.target.value })}
+                      placeholder={mailbox ? "Leave blank to keep current" : ""}
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-1.5">
                 <Label>Encryption</Label>
                 <Select value={form.imapSecure} onValueChange={(v) => setForm({ ...form, imapSecure: v })}>
